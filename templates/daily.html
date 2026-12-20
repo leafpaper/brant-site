@@ -1315,12 +1315,11 @@ const PBY = new Map(PRESETS.map(p => [p.preset_id, p]));
 const KLAB = {assets: '看法', trades: '操作', changes: '变化', account: '账户', people: '人物'};
 const dots = (dates, big) => { const set = new Set(dates);
   return `<span class="dots${big ? ' big' : ''}" aria-hidden="true">` + ASC.map(d => `<i class="${set.has(d.date) ? 'on' : ''}" title="${md(d.date)}${set.has(d.date) ? ' 提到' : ''}"></i>`).join('') + '</span>'; };
-const openN = t => t.presets.filter(id => (PBY.get(id) || {}).status === '待触发').length;
 function renderTickers() {
   const many = TICKERS.filter(t => t.dates.length >= 2), few = TICKERS.filter(t => t.dates.length < 2);
   const tile = t => `<a class="ttile" href="#/t/${encodeURIComponent(t.key)}"><div class="tn">${esc(t.name)}</div>` +
-    `<div class="tm">${t.dates.length} 场 · 最近 ${md(t.last)}${openN(t) ? ` · <b>待触发 ${openN(t)}</b>` : ''}</div>${dots(t.dates)}</a>`;
-  view.innerHTML = `<article><div class="dayhead"><h1>个股与板块</h1><p class="meta">把每场总结里对同一个标的的看法、操作、变化和预设串在一起;` +
+    `<div class="tm">${t.dates.length} 场 · 最近 ${md(t.last)}</div>${dots(t.dates)}</a>`;
+  view.innerHTML = `<article><div class="dayhead"><h1>个股与板块</h1><p class="meta">把每场总结里他对同一个标的的看法和前后变化串在一起(操作和预设不放这里,看每场总结);` +
     `中文名、代码、杠杆和反向 ETF 归到同一处(比如 SOXL、SOXS 都算半导体)。小圆点从左到右是 ${md(ASC[0].date)} → ${md(ASC[ASC.length - 1].date)} 的每一场,实心是那场提到了。</p>${disc()}</div>` +
     `<div class="tgrid">${many.map(tile).join('')}</div>` +
     (few.length ? `<h2 class="th2">只出现过一场</h2><p class="tfew">${few.map(t => `<a href="#/t/${encodeURIComponent(t.key)}">${esc(t.name)}</a>`).join('')}</p>` : '') + '</article>';
@@ -1328,26 +1327,30 @@ function renderTickers() {
   window.scrollTo(0, 0);
 }
 function renderTicker(t) {
-  const ps = t.presets.map(id => PBY.get(id)).filter(Boolean), open = ps.filter(p => p.status === '待触发'), closed = ps.filter(p => p.status !== '待触发');
   const byDate = new Map();
   t.items.forEach(i => { if (!byDate.has(i.date)) byDate.set(i.date, []); byDate.get(i.date).push(i); });
-  const items = [...byDate.keys()].sort().reverse().map(dt => {
+  const chip = i => i.kind === 'changes' ? `<span class="tkind">${esc(i.grp || '变化')}</span>`
+    : i.stance ? `<span class="stc c-${STC2[i.stance] || 'n'}">${esc(i.stance)}</span>` : '';
+  const line = (i, dt) => `<div class="tit k-${i.kind}">${chip(i)}` +
+    `<div class="tx">${i.name && i.kind !== 'changes' && t.items.some(x => x.date === dt && x.kind === 'assets' && x.name !== i.name) ? `<b>${inl(i.name)}</b>:` : ''}` +
+    `${i.kind === 'changes' ? `<b>${inl(i.name.replace(/\s*[((][^()()]*[))]\s*$/, ''))}</b>${/^[((]/.test(i.md) ? '' : ':'}` : ''}${inl(i.md)}</div>` +
+    `<a class="tgo" href="#/${dt}/s${i.sn}" title="去那一场的这一节">原文</a></div>`;
+  const dts = [...byDate.keys()].sort().reverse();
+  const lastV = dts.map(dt => [dt, byDate.get(dt).find(i => i.kind === 'assets')]).find(x => x[1]);
+  let now = '';
+  if (lastV) { CUR = BYDATE.get(lastV[0]); now = `<section class="sec tnow"><h2>最近一次怎么看<small>${md(lastV[0])}</small></h2>${line(lastV[1], lastV[0])}</section>`; CUR = null; }
+  const items = dts.map(dt => {
     const d = BYDATE.get(dt);
     CUR = d;
     const h = `<div class="tday"><a class="tdh" href="#/${dt}">${md(dt)}<span>${d ? d.wd : ''}</span></a><div>` +
-      byDate.get(dt).map(i => `<div class="tit k-${i.kind}"><span class="tkind">${KLAB[i.kind] || i.kind}</span>` +
-        (/给听众|不计/.test(i.grp) ? '<span class="ctag">给听众</span>' : i.kind === 'changes' && i.grp ? `<span class="ctag">${esc(i.grp)}</span>` : '') +
-        `<div class="tx">${i.name && i.kind !== 'changes' ? `<b>${inl(i.name)}</b>${/^[((]/.test(i.md) ? '' : ':'}` : ''}${inl(i.md)}</div>` +
-        `<a class="tgo" href="#/${dt}/s${i.sn}" title="去那一场的这一节">原文</a></div>`).join('') + '</div></div>';
+      byDate.get(dt).map(i => line(i, dt)).join('') + '</div></div>';
     CUR = null;
     return h;
   }).join('');
   const word = t.name.split(/\s|·/)[0];
-  view.innerHTML = `<article><div class="dayhead"><h1>${esc(t.name)}</h1><p class="meta">${t.dates.length} 场提到 · 最近 ${md(t.last)} · 预设 ${ps.length} 条(待触发 ${open.length})` +
+  view.innerHTML = `<article><div class="dayhead"><h1>${esc(t.name)}</h1><p class="meta">${t.dates.length} 场说过 · 最近 ${md(t.last)}` +
     ` · <a href="#/q/${encodeURIComponent(word)}">在全部总结里搜「${esc(word)}」</a></p>${dots(t.dates, true)}${disc()}</div>` +
-    (ps.length ? `<section class="sec"><h2>预设<small>待触发的在上</small></h2>${open.map(pcard).join('')}` +
-      `${closed.length ? `<details class="raw"><summary>已了结 ${closed.length} 条</summary>${closed.map(pcard).join('')}</details>` : ''}</section>` : '') +
-    `<section class="sec"><h2>每场怎么说、怎么做<small>新的在上</small></h2>${items || '<p class="empty">只有预设。</p>'}</section></article>`;
+    now + `<section class="sec"><h2>每场怎么说<small>新的在上</small></h2>${items || '<p class="empty">没有。</p>'}</section></article>`;
   sideActive(t.key);
   window.scrollTo(0, 0);
 }

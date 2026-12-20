@@ -3,7 +3,7 @@
 - 个股 / 对人 / 操作 / 账户 这几节的每一行:拆成「名称 + 内容」(b['ents']),名称认得出就带上标的键(key)
 - 变化:拆成 之前 → 今天(b['chg'])
 - 老毛病:拆成 像 / 不像 + 编号(b['mis'])
-- 个股档案:把所有带 key 的条目和预设按标的汇总(data['tickers'])
+- 个股档案:把每场对同一标的的看法和变化按标的汇总(data['tickers'];不含操作和预设)
 解析不了的行原样保留,网页按普通文字显示。别名表 ALIAS:新标的认不出时在这里加。
 """
 import re
@@ -157,7 +157,7 @@ def enrich(data):
                                 ents.append(ent)
                                 for k in keys:
                                     add(k, {'date': d['date'], 'sn': s['n'], 'kind': kind, 'grp': grp,
-                                            'name': name, 'md': text, 'id': None})
+                                            'name': name, 'md': ent['md'], 'stance': ent.get('stance', ''), 'id': None})
                             b['ents'] = ents
                         elif kind == 'trades':  # 旧格式:「ADBE 继续持有…」「NQ 空单(大账户)…」,从行首认标的,只进档案
                             m = re.match(r'^(?:明确不买[::])?\s*([A-Za-z][A-Za-z.]{1,6}|[一-鿿]{2,4})', md)
@@ -192,21 +192,16 @@ def enrich(data):
                             ids = RID.findall(label) or (RID.findall(text) if mk == '不像' else [])
                             b['mis'] = {'kind': mk, 'label': label, 'ids': ids, 'md': text}
 
-    # 预设也按标的归(组合标的拆开;UNKNOWN 归大盘)
-    pre = {}
-    for p in data.get('presets', []):
-        for tok in (p.get('ticker') or 'UNKNOWN').split('/'):
-            k = lookup(tok)
-            if k:
-                pre.setdefault(k, [])
-                if p['preset_id'] not in pre[k]:
-                    pre[k].append(p['preset_id'])
+    # 个股档案只放他的想法:「看法」和「和前几场比变了什么」;操作、账户、人物、预设不进档案(用户 2026-12-21 定:预设太多,只看每只票的想法)
+    KEEP = ('assets', 'changes')
     tickers = []
-    for k in set(mentions) | set(pre):
-        items = mentions.get(k, [])
-        dates = sorted({i['date'] for i in items} | {p['first'] for p in data['presets'] if p['preset_id'] in pre.get(k, [])})
-        tickers.append({'key': k, 'name': ALIAS.get(k, (k,))[0], 'items': items, 'presets': pre.get(k, []),
-                        'dates': dates, 'last': dates[-1] if dates else ''})
+    for k, items in mentions.items():
+        items = [i for i in items if i['kind'] in KEEP]
+        if not items:
+            continue
+        dates = sorted({i['date'] for i in items})
+        tickers.append({'key': k, 'name': ALIAS.get(k, (k,))[0], 'items': items, 'presets': [],
+                        'dates': dates, 'last': dates[-1]})
     tickers.sort(key=lambda t: t['key'])
     tickers.sort(key=lambda t: t['last'], reverse=True)  # 同样场次数时,最近提到的在前
     tickers.sort(key=lambda t: -len(t['dates']))         # 出现场次多的在前
