@@ -340,6 +340,7 @@ table.dir td.cur{outline:2px solid var(--text);outline-offset:0}
 .mx{font-size:12px;color:var(--muted)}
 .mt{font-size:14.5px;line-height:1.7}
 /* ===== 本场预设 ===== */
+ul.plain{margin:6px 0 0;padding-left:1.2em;font-size:14.5px;line-height:1.75}ul.plain li{margin:0 0 6px}ul.plain .arr{color:var(--muted);font-weight:400}
 .dps h4{font-size:13.5px;color:var(--muted);margin:12px 0 6px;font-weight:650}
 .dps h4 small{font-weight:400;color:var(--faint);margin-left:8px;font-size:12px}
 .prw .pend{display:block;font-size:13px;color:var(--muted);margin-top:4px;line-height:1.6}
@@ -563,7 +564,6 @@ body.nots .fn{display:none}
       <a class="tab" id="tab-days" href="#/">每日总结</a>
       <a class="tab" id="tab-tickers" href="#/t">个股<span class="cnt" id="tkcnt"></span></a>
       <a class="tab" id="tab-essays" href="#/essays">心路历程<span class="cnt" id="esscnt"></span></a>
-      <a class="tab" id="tab-presets" href="#/presets">预设看板<span class="cnt" id="opencnt"></span></a>
     </nav>
     <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="q" type="search" placeholder="搜总结和文章:英伟达、止盈、恒大…" autocomplete="off" aria-label="搜索全部总结和文章"></label>
@@ -631,7 +631,10 @@ function tsTitle(t) {
 }
 const tsSpan = t => `<span class="ts" title="${esc(tsTitle(t))}">${esc(t)}</span>`;
 const eidSpan = e => `<span class="eid" title="事件号,可用 why.py --event ${e} 查">${e}</span>`;
-const ridSpan = id => RULES[id] ? `<button type="button" class="rid" data-rid="${id}" title="${esc(RULES[id].n || '')}">${id}</button>` : esc(id);
+// 理念、老毛病编号直接显示名字(手机上没有鼠标悬停,只显示编号看不懂;用户 2026-12-21 定),点开看全文
+const shortName = n => n.length > 16 ? n.slice(0, 16) + '…' : n;
+const ridSpan = id => { const r = RULES[id] || (D.mistakes || {})[id];
+  return r && r.n ? `<button type="button" class="rid" data-rid="${id}" title="${esc(id + ' ' + r.n)}">${esc(shortName(r.n))}</button>` : esc(id); };
 // 心路历程:渲染时 ESSAY 置为当前文章 → 出处改成角标 1 2 3(点开看场次),中文旁的半角标点换成全角
 let ESSAY = null, FN = 0;
 const isCJ = c => !!c && /[⺀-鿿豈-﫿　-〿＀-￯]/.test(c);
@@ -660,9 +663,11 @@ const srcParse = s => { const m = s.match(/^(\d{4})(\d{2})(\d{2})_[^#\s]+(?:#(\d
   return m ? {date: `${m[1]}-${m[2]}-${m[3]}`, card: m[4], t: m[5], stem: s.split(/[#\s]/)[0]} : null; };
 const fnBtn = s => { const n = ++FN, p = srcParse(s);
   return `<sup class="fn" role="button" tabindex="0" data-src="${esc(s)}" data-n="${n}" aria-label="出处 ${n}${p ? ':' + p.date + ' 直播' : ''}">${n}</sup>`; };
+// 事件号(E06865)、预设号(S20261215-01)是核对用的,网页上不显示(用户 2026-12-21 定);连带的顿号和空括号一起去掉
+const dropIds = s => s.replace(/[,,、;;]?\s*(?<![A-Za-z0-9])(?:E\d{5}|S\d{8}-\d{2})(?!\d)/g, '').replace(/[((]\s*[))]/g, '');
 function inl(s) {
   s = String(s ?? '');
-  if (ESSAY) s = fw(s);
+  if (ESSAY) s = fw(s); else s = dropIds(s);
   let out = '', last = 0, fnEnd = -1;
   for (const m of s.matchAll(RX)) {
     out += esc(s.slice(last, m.index));
@@ -772,7 +777,8 @@ function rTimeline(s) {
     const m = b.md.match(LABEL);
     if (!m) return `<div class="ti" id="${b.id}"><div class="when"></div><div class="what">${inl(b.md)}</div></div>`;
     const w = m[1].match(/美东\s*([\d:]+)\s*\/\s*北京\s*([\d:]+)\s*(?:[((](?:进度\s*)?([\d:]+)[))])?/);
-    const when = w ? `<div class="et"><small>美东</small>${w[1]}</div><div class="bj">北京 ${w[2]}</div>${w[3] ? `<div class="pg">进度 ${w[3]}</div>` : ''}`
+    const when = w && s.bj ? `<div class="et"><small>北京</small>${w[2]}</div>${w[3] ? `<div class="pg">进度 ${w[3]}</div>` : ''}`
+               : w ? `<div class="et"><small>美东</small>${w[1]}</div><div class="bj">北京 ${w[2]}</div>${w[3] ? `<div class="pg">进度 ${w[3]}</div>` : ''}`
                    : `<div class="et2">${inl(m[1])}</div>`;
     return `<div class="ti" id="${b.id}"><div class="when">${when}</div><div class="what">${inl(m[2])}</div></div>`;
   }).join('');
@@ -800,7 +806,7 @@ function points(text) {  // 一段压缩的话 → 几条要点:按句号切;太
 const MIS = D.mistakes || {};
 const rname = id => (MIS[id] && MIS[id].n) || (RULES[id] && RULES[id].n) || '';
 const rchip = id => { const n = rname(id), r = RULES[id] || MIS[id];
-  return `<span class="rchip"${r ? ` data-rid="${id}" role="button" tabindex="0"` : ''} title="${esc((r && (r.s || r.n)) || id)}"><b>${id}</b>${n ? esc(n.length > 15 ? n.slice(0, 15) + '…' : n) : ''}</span>`; };
+  return `<span class="rchip"${r ? ` data-rid="${id}" role="button" tabindex="0"` : ''} title="${esc(id + ' ' + ((r && (r.s || r.n)) || ''))}">${n ? esc(shortName(n)) : `<b>${id}</b>`}</span>`; };
 
 // 「通用(D15、T98)。喊单称……」:编号已经做成上面的理念签,这里只留补充说明;括号里带限定(如「F15 限他觉得稳的标的」)的整句保留
 function refNote(md) {
@@ -899,25 +905,17 @@ function rMis(s) {
 
 function rDayPresets(s) {
   const day = CUR;
-  if (!day) return generic(s);
-  const neu = PRESETS.filter(p => p.first === day.date);
-  const done = PRESETS.filter(p => p.first !== day.date && (p.history || []).some(h => h.date === day.date && h.status !== '待触发'));
-  if (!neu.length && !done.length) return generic(s);
-  // 每行:标的 | 类型 | 条件 → 动作(了结的另起一行写这场怎么了结)| 状态;整行不做成链接(说明里本身可能有预设号链接)
-  const row = (p, h) => `<div class="prw"><span class="ptk">${esc(p.ticker === 'UNKNOWN' ? '大盘' : p.ticker)}</span>` +
-    `<span class="pk">${esc(p.kind || '')}<a class="pid2" href="#/presets/${p.preset_id}" title="去预设看板看这一条的全部经过">${p.preset_id.slice(1)}</a></span>` +
-    `<span class="pc">${inl(p.condition || '')} <b class="arr">→</b> ${inl(p.action || '')}` +
-    `${h && h.note ? `<span class="pend">这场:${inl(h.note)}</span>` : ''}</span>${stBadge(h ? h.status : p.status)}</div>`;
-  const rest = s.blocks.filter(b => b.t === 'p' && !/^\*\*(新设|新登记|了结)\*\*[::]?$/.test(b.md));
-  return `<div class="dps"><h4>新设 ${neu.length} 条<small>状态是到现在为止的</small></h4>${neu.map(p => row(p)).join('') || '<p class="empty">没有。</p>'}` +
-    `<h4>这场了结 ${done.length} 条</h4>${done.map(p => row(p, p.history.find(h => h.date === day.date && h.status !== '待触发'))).join('') || '<p class="empty">没有。</p>'}` +
-    (rest.length ? `<div class="dpx">${rest.map(blk).join('')}</div>` : '') + '</div>' +
-    `<details class="raw"><summary>这一节的原文</summary>${blocks(s.blocks)}</details>`;
+  const neu = day ? PRESETS.filter(p => p.first === day.date) : [];
+  if (!neu.length) return generic(s);
+  const row = p => `<li>${p.ticker && p.ticker !== 'UNKNOWN' ? `<b>${esc(p.ticker)}</b>:` : ''}${inl(p.condition || '')} <b class="arr">→</b> ${inl(p.action || '')}</li>`;
+  return `<ul class="plain">${neu.map(row).join('')}</ul>`;
 }
 
 const sepPts = md => splitTop(md, ';;').map(x => x.replace(/[;;]$/, '')).join(' · ');
 function rTimeline2(s) {
-  return rTimeline({...s, blocks: s.blocks.map(b => ({...b, md: b.md.replace(/^(\*\*[^*]+\*\*[::]\s*)([\s\S]*)$/, (_, a, t) => a + sepPts(t))}))});
+  const keep = s.blocks.filter(b => !/^\*\*[^*]+\*\*[::]\s*(?:开头约?[^。;;]{0,12})?无逐字稿[^;;]{0,20}$/.test(b.md.trim()));
+  const tl = rTimeline({...s, bj: true, blocks: keep.map(b => ({...b, md: b.md.replace(/^(\*\*[^*]+\*\*[::]\s*)([\s\S]*)$/, (_, a, t) => a + sepPts(t))}))});
+  return `<details class="notes tlfold"><summary>展开时间线(${keep.length} 条,北京时间)</summary>${tl}</details>`;
 }
 const rNotes = s => `<details class="notes"><summary>展开(钟点对时、缺段、存疑的标的、转写纠正……核对用)</summary>${generic(s)}</details>`;
 
@@ -953,7 +951,7 @@ function setTab(t) {
   $('#tab-days').classList.toggle('on', t === 'days');
   $('#tab-essays').classList.toggle('on', t === 'essays');
   $('#tab-tickers').classList.toggle('on', t === 'tickers');
-  $('#tab-presets').classList.toggle('on', t === 'presets');
+
 }
 const disc = () => `<p class="disc">${esc(D.note)}</p>`;
 const discE = () => `<p class="disc">${fw('整理他过去怎么做、怎么想。原话出自直播逐字稿,后面的小数字或标签是出处;账户金额和盈亏是他的自述,无法核实。这不是买卖建议。')}</p>`;
@@ -1366,8 +1364,9 @@ function renderDay(day, secId) {
   CUR = day;
   const i = DAYS.indexOf(day), older = DAYS[i + 1], newer = DAYS[i - 1];
   const [y, mo, dd] = day.date.split('-');
-  const nav = day.sections.map(s => `<a href="#/${day.date}/s${s.n}" data-s="s${s.n}">${esc(s.short)}</a>`).join('');
-  const secs = day.sections.map(s => `<section class="sec k-${s.kind}" id="s${s.n}"><h2><span class="sn">${s.n}</span>${esc(s.title)}</h2>` +
+  const ttl = s => s.kind === 'presets' ? '他说的点位和条件' : s.title, sht = s => s.kind === 'presets' ? '点位' : s.short;
+  const nav = day.sections.map(s => `<a href="#/${day.date}/s${s.n}" data-s="s${s.n}">${esc(sht(s))}</a>`).join('');
+  const secs = day.sections.map(s => `<section class="sec k-${s.kind}" id="s${s.n}"><h2><span class="sn">${s.n}</span>${esc(ttl(s))}</h2>` +
     `${(R[s.kind] || generic)(s)}</section>`).join('');
   view.innerHTML = `<article><div class="dayhead"><h1>${+mo}月${+dd}日<span class="wd">${day.wd} · ${y}</span>` +
     `${day.fmt === 'v1' ? '<span class="tag">旧格式</span>' : ''}</h1>${metaHtml(day)}${disc()}${dirStrip(day.date)}</div>` +
@@ -1537,7 +1536,7 @@ function route() {
     return;
   }
   renderSide('days');
-  if (parts[0] === 'presets') { setTab('presets'); RENDERED = {v: 'presets'}; renderPresets(parts[1]); return; }
+  if (parts[0] === 'presets') { location.hash = '#/'; return; }  // 预设看板已去掉(2026-12-21)
   setTab('days');
   if (parts[0] === 'q') {
     const q = parts.slice(1).join('/');
@@ -1640,7 +1639,7 @@ $('#btn-ts').addEventListener('click', () => { hideTs = !hideTs; store.set('bl-n
 function setHH() { document.documentElement.style.setProperty('--hh', $('header.top').offsetHeight + 'px'); }
 setHH();
 $('#brandsub').textContent = `${DAYS.length} 场 · 截至 ${md(DAYS[0].date)}`;
-$('#opencnt').textContent = PRESETS.filter(p => p.status === '待触发').length || '';
+
 $('#esscnt').textContent = ESSAYS.length || '';
 $('#tkcnt').textContent = TICKERS.filter(t => t.dates.length >= 2).length || '';
 if (!TICKERS.length) $('#tab-tickers').hidden = true;
